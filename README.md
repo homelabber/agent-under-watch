@@ -34,6 +34,12 @@ Configuration findings and temporal correlations are not proof of malicious inte
 
 See [validation boundaries and the tenant acceptance checklist](docs/validation.md).
 
+## Coverage and ecosystem refresh — November 18, 2026
+
+See the [coverage review, current companion projects and Content Hub review status](docs/coverage-review.md), including [outstanding detection holes](docs/coverage-review.md#outstanding-detection-holes). Current portfolio references include **The Threat Coverage Atlas**, **Pivot Point**, **Cloudy With a Chance of Tokens**, **Entra and Consequences**, **Phish & Chats** (formerly MDO-Anomalies) and **Content on the Radar**.
+
+This is a reference and coverage-planning refresh, not a new set of enabled detections. Complementary solutions are installed separately; no connectors, adapters or cross-project integrations are added. The packaged rule count, disabled defaults, stable resource IDs and validation boundaries remain unchanged.
+
 ## Included
 
 - Sentinel workbook: SOC overview, lifecycle, identity, optional agent session timeline, endpoint execution, threat coverage guidance and telemetry health.

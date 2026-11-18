@@ -8,6 +8,8 @@ Optional trusted producer → authenticated Azure Monitor Logs Ingestion API →
 
 The pack does not intercept, block or modify agent actions. Keep Entra, Purview and Defender preventive controls enabled. Do not duplicate prompt classifiers with keyword-only rules.
 
+For Content Hub review status, current homelabber project names and the remaining collection/attribution gaps, see the [November 18 coverage review](coverage-review.md). These are reference options, not additional source integrations implemented by this pack.
+
 ## Native sources
 
 | Source | Sentinel table | Required setup and limitations |
