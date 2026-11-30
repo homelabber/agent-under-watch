@@ -267,13 +267,6 @@
     },
     {
       "type": 1,
-      "name": "Complementary content and residual gaps",
-      "content": {
-        "json": "## Complementary content and residual gaps\n\nReference review: November 18, 2026. See the [coverage review](https://github.com/homelabber/agent-under-watch/blob/main/docs/coverage-review.md) for the pending Content Hub review status and verified current homelabber companion projects, including Pivot Point and Phish & Chats (formerly MDO-Anomalies). References are not installed integrations or additional packaged detections. Prompt/tool provenance, actual data-flow evidence, unknown/cloud-hosted agents and managed-identity coverage remain priorities. Content on the Radar can baseline future changes in your tenant catalog; no live catalog check is performed by this workbook."
-      }
-    },
-    {
-      "type": 1,
       "name": "Telemetry health",
       "content": {
         "json": "## Telemetry health\n\nNOT OBSERVED combines missing table, no records, and selected-window limitations. It is never labeled healthy. The two-hour stale indicator is an investigation prompt, not an outage detector; adapt to source cadence. Optional tables are not core prerequisites."

@@ -101,10 +101,6 @@ No rule alerts naively because a table has no rows. Quiet agents, missing tables
 
 Run `python -B -m unittest discover -s tests -p test_detections.py -v` for dependency-free catalog/static checks and a fixture-based reference oracle covering ordering, allowlists, enabled/known inventory, deduplication, successful consequences and PID reuse. **These tests do not execute or compile KQL.** Before enablement, run each full query with `| take 0` against the target workspace to validate tables, columns, watchlists and KQL syntax, then run controlled positive/negative telemetry and inspect results, ingestion latency and cost. Query compilation alone does not validate operation payloads or business meaning. No cloud validation or deployment was performed by these offline tests.
 
-## Complementary solutions and residual gaps
-
-The [November 18, 2026 coverage review](coverage-review.md) lists current companion projects, the pending Content Hub review status and prioritized outstanding detection holes. These references do not change this catalog's eight rules, source contracts, stable rule IDs or disabled defaults. Native product protections and external hunts must be validated independently; a workbook link is not detection coverage.
-
 ## Microsoft schema references
 
 Reviewed against public Microsoft Learn references; operation payload shapes still require tenant validation:
