@@ -2,7 +2,7 @@
 param(
     [string] $ResourceGroup,
     [string] $WorkspaceName,
-    [ValidateSet('Workbook', 'Watchlists', 'Rules', 'OptionalTelemetry', 'OptionalRules')]
+    [ValidateSet('Workbook', 'Watchlists', 'Rules', 'InfrastructureRules', 'OptionalTelemetry', 'OptionalRules')]
     [string] $Component = 'Workbook',
     [string[]] $RuleKey = @(),
     [string] $WatchlistDirectory,
@@ -92,7 +92,7 @@ if ($RuleKey.Count) {
     $unknown = @($RuleKey | Where-Object { $_ -notin @($catalog.key) })
     if ($unknown.Count) { throw "Unknown rule keys: $($unknown -join ', ')" }
 }
-if ($EnableRules -and $Component -notin @('Rules', 'OptionalRules')) { throw 'EnableRules only applies to rule components.' }
+if ($EnableRules -and $Component -notin @('Rules', 'InfrastructureRules', 'OptionalRules')) { throw 'EnableRules only applies to rule components.' }
 if ($EnableRules -and -not $AcknowledgeTenantValidation) { throw 'Enabling rules requires AcknowledgeTenantValidation after tenant query and false-positive review.' }
 if ($ValidateOnly) {
     Write-Output "Offline validation passed: $($catalog.Count) rules, ARM JSON, and four watchlist contracts. No Azure connection or KQL execution performed."
@@ -112,11 +112,15 @@ function Invoke-Azure([string[]] $Arguments) {
 }
 
 $workspace = (Invoke-Azure @('monitor', 'log-analytics', 'workspace', 'show', '--resource-group', $ResourceGroup, '--workspace-name', $WorkspaceName, '--output', 'json')) | ConvertFrom-Json
-$selected = @($catalog | Where-Object { ($Component -eq 'Rules' -and -not $_.optional) -or ($Component -eq 'OptionalRules' -and $_.optional) })
+$selected = @($catalog | Where-Object {
+    ($Component -eq 'Rules' -and $_.module -eq 'agent' -and -not $_.optional) -or
+    ($Component -eq 'OptionalRules' -and $_.module -eq 'agent' -and $_.optional) -or
+    ($Component -eq 'InfrastructureRules' -and $_.module -eq 'infrastructure')
+})
 if ($RuleKey.Count) { $selected = @($selected | Where-Object { $_.key -in $RuleKey }) }
-if ($Component -in @('Rules', 'OptionalRules')) {
+if ($Component -in @('Rules', 'InfrastructureRules', 'OptionalRules')) {
     if (-not $selected.Count) { throw 'No rules match the selected component and keys.' }
-    $knownAgentRules = @($selected | Where-Object { $_.key -ne 'rapid-unapproved-publish' })
+    $knownAgentRules = @($selected | Where-Object { 'AIAgentInventory' -in $_.requiredWatchlists -and $_.key -ne 'rapid-unapproved-publish' })
     if ($knownAgentRules.Count -and -not $watchlists.AIAgentInventory.Count) { throw 'Configure at least one enabled real agent before deploying inventory-scoped rules. The rapid-unapproved-publish rule also supports unregistered agents.' }
     foreach ($table in @($selected.requiredTables | Sort-Object -Unique)) {
         if ($table -notmatch '^[A-Za-z][A-Za-z0-9_]*$') { throw "Invalid table identifier $table" }

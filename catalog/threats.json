@@ -28,8 +28,19 @@
     "url": "https://www.microsoft.com/en-us/security/blog/2026/11/05/threat-actors-use-agentic-ai-tooling-to-find-and-abuse-exposed-secrets/",
     "classification": "Observed malicious credential abuse; adversarial use of AI",
     "claim": "Microsoft reports agentic discovery and abuse of exposed credentials, followed by cloud access. This is not evidence of prompt injection against a victim AI agent.",
-    "coverage": "Known agent service-principal permission and sign-in anomalies are partial coverage. This release does not inventory arbitrary stolen AI API keys, collect Key Vault data access by default, or prove resource exfiltration from sign-ins.",
-    "reviewed": "2026-11-09",
-    "actorAttribution": "No additional attribution inferred by this content pack"
+    "coverage": "Known agent service-principal permission and sign-in rules provide context only and miss compromised applications outside inventory. Infrastructure rules cover WAF probing and web-server child-shell connections, not the credential-to-Key-Vault chain. No arbitrary stolen AI API-key inventory, Key Vault data-access collection, or resource-exfiltration proof is provided.",
+    "reviewed": "2026-11-30",
+    "actorAttribution": "The current report includes a Storm-0940 ARTEX-driven attacks section. Its IP and campaign associations are source assessments, not attribution made by this pack; shared Tor infrastructure is not actor proof."
+  },
+  {
+    "id": "microsoft-artex-infrastructure-2026-11-25",
+    "title": "What defenders need to know about ARTEX, the agentic AI framework threat actors abuse",
+    "published": "2026-11-25",
+    "url": "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "classification": "Observed malicious use of an AI-enabled offensive framework; primary vendor reporting",
+    "claim": "Microsoft reports state-sponsored and financially motivated use of ARTEX for reconnaissance, credential attacks, web exploitation and follow-on infrastructure compromise. ARTEX combines existing tools and techniques; bursts and rapid adaptation are behavioral signals, not unique AI fingerprints.",
+    "coverage": "Opt-in infrastructure-waf-probing-burst detects multi-rule request bursts against Application Gateway WAF. infrastructure-web-shell-network detects selected web-server direct child shells with process-instance-linked successful network activity. Neither detects ARTEX itself, proves exploitation or attributes a result to an actor. Default agent rules retain their original inventory scope.",
+    "reviewed": "2026-11-30",
+    "actorAttribution": "The report names multiple actors including Crystal Typhoon and Salt Typhoon. The pack makes no actor-specific assignment; tool capabilities and all listed behaviors are not asserted for every named actor."
   }
 ]

@@ -107,7 +107,11 @@ class ReleaseTests(unittest.TestCase):
 
     def test_deployment_inventory_guard_allows_creation_only(self):
         script = (ROOT / "scripts" / "deploy.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("$knownAgentRules = @($selected | Where-Object { $_.key -ne 'rapid-unapproved-publish' })", script)
+        self.assertIn("$knownAgentRules = @($selected | Where-Object { 'AIAgentInventory' -in $_.requiredWatchlists -and $_.key -ne 'rapid-unapproved-publish' })", script)
+        self.assertIn("($Component -eq 'Rules' -and $_.module -eq 'agent' -and -not $_.optional)", script)
+        self.assertIn("($Component -eq 'OptionalRules' -and $_.module -eq 'agent' -and $_.optional)", script)
+        self.assertIn("($Component -eq 'InfrastructureRules' -and $_.module -eq 'infrastructure')", script)
+        self.assertIn("if ($Component -in @('Rules', 'InfrastructureRules', 'OptionalRules'))", script)
         self.assertIn("if ($knownAgentRules.Count -and -not $watchlists.AIAgentInventory.Count)", script)
         self.assertNotIn("Replace the disabled inventory seed with at least one enabled real agent before uploading watchlists.", script)
 

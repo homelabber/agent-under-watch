@@ -6,7 +6,7 @@
 
 Agent Under Watch is a native-first Sentinel content pack for investigating AI-agent lifecycle, identity and endpoint activity. It connects the dots between who created an agent, what changed around its identity, and what a registered runtime did next. Because “the agent did it” is the beginning of an investigation, not the conclusion.
 
-The first release includes a Sentinel workbook, **six native analytics**, **two optional custom-event correlations**, customer-maintained trust watchlists, ARM templates and investigation guidance. No mandatory MCP proxy or runtime SDK. Existing Microsoft telemetry does the heavy lifting—where you have actually connected it.
+The preview includes a Sentinel workbook, **six native agent analytics**, **two opt-in native infrastructure analytics**, **two optional custom-event correlations**, customer-maintained trust watchlists, ARM templates and investigation guidance. No mandatory MCP proxy or runtime SDK. Existing Microsoft telemetry does the heavy lifting—where you have actually connected it.
 
 > **PREVIEW — not production-validated.** This is detection and investigation content, not an inline protection engine, Microsoft-supported product, or guaranteed zero-day detector. All rules deploy **disabled**. Validate schemas, mappings, query behavior, cost and false positives in your own tenant before enabling anything. Use at your own risk; no warranty of detection, availability or fitness for a particular purpose is provided. The pack does not replace native Microsoft security controls.
 
@@ -22,22 +22,32 @@ Configuration findings and temporal correlations are not proof of malicious inte
 | Runtime execution | A registered endpoint runtime spawning a shell that makes a network connection | That every shell is hostile |
 | Network destinations | A new, non-allowlisted hostname after an observed baseline | That a connection exfiltrated data |
 | Optional session evidence | Injection signal followed by successful action; sensitive access followed by external submission | Causation, prompt influence, or the exact bytes submitted |
+| Opt-in infrastructure probing | Bursts of distinct Application Gateway WAF transactions across rules and paths | Exploitation success, AI use or ARTEX attribution |
+| Opt-in infrastructure execution | Selected web-server child shell followed by a connection from that exact process instance | A confirmed web shell, reverse shell or exfiltration |
 
 **Trust, but query.** The pack favors explicit mappings, bounded correlations and visible limitations over theatrical certainty.
 
 ## Preview validation status
 
-- **27 offline tests passed**, including packaging checks and Python reference fixtures. Those fixtures do not execute KQL.
-- All **six native queries compiled against a test workspace's actual source tables**, with empty in-query watchlist schemas substituted and `take 0` appended. This is a limited compatibility check—not watchlist integration or detection validation.
-- No Azure resources were deployed. ARM deployment, deployment-helper execution, synthetic KQL behavioral tests, controlled end-to-end activity and production false-positive rates remain unverified.
+- **31 offline tests passed**, including packaging checks and Python reference fixtures. Those fixtures do not execute KQL.
+- The **original six native agent queries compiled against a test workspace's actual source tables**, with empty in-query watchlist schemas substituted and `take 0` appended. On November 30, both infrastructure queries also compiled against actual source schemas, without source substitutions, using `take 0`. This is a limited compatibility check—not watchlist integration or detection validation.
+- **39 synthetic infrastructure scenarios passed in the Kusto engine** on November 30: 18 WAF cases and 21 endpoint cases, using typed inline fixtures and the unchanged rule logic. Nine positive cases matched and 30 negative cases did not. These are separate from the 31 offline tests; the original agent rules have not received this KQL behavioral replay.
+- The WAF table resolved but had no records in the checked seven-day window; endpoint source tables had recent records. The WAF collection pipeline therefore remains unverified.
+- No Azure resources were deployed or telemetry ingested. ARM deployment, deployment-helper execution, controlled end-to-end activity and production false-positive rates remain unverified.
 - Tenant reports, authentication caches and customer mappings are not distributed with this repository.
 
 See [validation boundaries and the tenant acceptance checklist](docs/validation.md).
 
+## Infrastructure threat update — November 30, 2026
+
+Microsoft's [November 25 ARTEX report](https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/) describes observed abuse of agentic tools against infrastructure. This update adds **two native behavior analytics**, selected separately with `-Component InfrastructureRules`: multi-rule WAF probing bursts and web-server child-shell network activity. They do not require a registered agent, and they do not prove that AI, ARTEX or a named actor caused a finding.
+
+Read [evidence, deployment prerequisites, rule behavior and remaining holes](docs/infrastructure-threats.md). The original `Rules` and `OptionalRules` selections are unchanged. Both new rules passed real-source schema compilation and synthetic Kusto-engine replay; actual collection-to-alert testing and production fidelity remain unverified. No Content Hub or portfolio refresh is included.
+
 ## Included
 
 - Sentinel workbook: SOC overview, lifecycle, identity, optional agent session timeline, endpoint execution, threat coverage guidance and telemetry health.
-- Native analytics for suspicious authoring, known agent identities and precisely registered endpoint runtimes. See [the rule catalog](catalog/rules.json) and [detection guide](docs/detections.md) for the actual rules and prerequisites.
+- Native analytics for suspicious authoring, known agent identities and precisely registered endpoint runtimes, plus separately selected infrastructure analytics for WAF probing and web-server child-shell connections. See [the rule catalog](catalog/rules.json) and [detection guide](docs/detections.md) for the actual rules and prerequisites.
 - Four watchlist CSV templates with **disabled seeds only**, not fictional approved production agents.
 - Per-rule ARM templates and a deployment helper with connector/query preflight, explicit enabling and `-WhatIf` support.
 - Optional `AIAgentEvent_CL` table, data collection endpoint/rule, and session-based correlation rules. **No producer, MCP proxy or runtime SDK is installed.**
@@ -76,7 +86,7 @@ az account show --query "{subscription:id,tenant:tenantId}" --output table
 .\scripts\deploy.ps1 -ResourceGroup 'rg-security' -WorkspaceName 'law-security' -Component Watchlists
 
 # List actual rule keys; choose only those with available sources.
-Get-Content .\catalog\rules.json -Raw | ConvertFrom-Json | Select-Object key, optional, requiredTables
+Get-Content .\catalog\rules.json -Raw | ConvertFrom-Json | Select-Object key, module, optional, requiredTables
 
 # Deploy core rules disabled; fails closed if any selected prerequisite is missing.
 .\scripts\deploy.ps1 -ResourceGroup 'rg-security' -WorkspaceName 'law-security' -Component Rules
@@ -99,7 +109,7 @@ The helper compiles full queries with `take 0`; this validates schema and syntax
 | `AIAgentRuntimeInventory` | Exact device ID, initiating executable name and full executable folder path. One process mapping per agent; shared indistinguishable runtimes cannot be safely attributed in v1. |
 | `AIAgentAllowedDestinations` | Exact normalized destination hostname per agent; no scheme, port, path or wildcard. |
 
-The rapid creation/publication rule includes observed unregistered agents; it uses inventory only for registration-status enrichment, so an inventory containing only its disabled seed is valid for that rule. Other rules require enabled real inventory. Empty approved-maker policy means no maker is approved: review it before enabling the publication rule.
+The rapid creation/publication rule includes observed unregistered agents; it uses inventory only for registration-status enrichment, so an inventory containing only its disabled seed is valid for that rule. Other agent-module rules require enabled real inventory. Infrastructure-module rules do not query watchlists; the helper still validates local CSV contracts. Empty approved-maker policy means no maker is approved: review it before enabling the publication rule.
 
 **Keep customer mappings private.** The committed CSVs are generic templates. Copy them to a directory outside your clone and pass `-WatchlistDirectory 'C:\AgentUnderWatch-Private\watchlists'` when using the helper. Do not commit real agent inventories, user identities, device mappings, tokens or exported telemetry. `.gitignore` cannot protect edits to files already tracked by Git.
 

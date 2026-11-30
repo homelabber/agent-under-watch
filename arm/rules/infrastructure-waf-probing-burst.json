@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspaceName": {
+      "type": "string"
+    },
+    "enableRule": {
+      "type": "bool",
+      "defaultValue": false
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2024-03-01",
+      "kind": "Scheduled",
+      "name": "[format('{0}/Microsoft.SecurityInsights/b3fb1178-792e-41d9-a67d-fcfe3dbbe7af', parameters('workspaceName'))]",
+      "properties": {
+        "description": "At least 20 distinct WAF transactions, three rule IDs and five query-stripped paths in a fixed five-minute bucket from one client IP against one Application Gateway resource. Behavioral review inspired by reported ARTEX activity, not an AI classifier.",
+        "severity": "Medium",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "tactics": [],
+        "displayName": "AI Agent | Infrastructure: multi-rule web probing burst",
+        "query": "let MinTransactions = 20;\nlet MinRules = 3;\nlet MinPaths = 5;\nAGWFirewallLogs\n| where TimeGenerated >= ago(1h)\n| where Action in~ ('Matched', 'Detected', 'Blocked')\n| extend ResourceId = tolower(_ResourceId), SourceIP = tostring(ClientIp)\n| where isnotempty(ResourceId) and isnotempty(SourceIP) and isnotempty(TransactionId) and isnotempty(RuleId)\n| extend RequestPath = tostring(split(tostring(split(RequestUri, '?')[0]), '#')[0])\n| where isnotempty(RequestPath)\n| summarize arg_max(TimeGenerated, *) by ResourceId, SourceIP, TransactionId, RuleId\n| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),\n            Transactions = dcount(TransactionId, 2), Rules = dcount(RuleId, 2), Paths = dcount(RequestPath, 2),\n            RuleIds = make_set(RuleId, 20), Actions = make_set(Action, 10)\n            by ResourceId, SourceIP, WindowStart = bin(TimeGenerated, 5m)\n| where Transactions >= MinTransactions and Rules >= MinRules and Paths >= MinPaths\n| project TimeGenerated = LastSeen, AgentId = '', ActorUPN = '', ResourceId,\n          Evidence = tostring(bag_pack('windowStart', WindowStart, 'firstSeen', FirstSeen, 'lastSeen', LastSeen,\n              'transactions', Transactions, 'rules', Rules, 'paths', Paths, 'ruleIds', RuleIds, 'actions', Actions,\n              'assessment', 'Multi-rule WAF request burst; attempts only, not exploitation success or ARTEX attribution')),\n          CorrelationQuality = 'heuristic', IPCustomEntity = SourceIP\n",
+        "enabled": "[parameters('enableRule')]",
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": false
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "AgentId": "AgentId",
+          "CorrelationQuality": "CorrelationQuality"
+        }
+      }
+    }
+  ]
+}

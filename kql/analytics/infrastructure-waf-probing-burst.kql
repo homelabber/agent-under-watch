@@ -1,0 +1,21 @@
+let MinTransactions = 20;
+let MinRules = 3;
+let MinPaths = 5;
+AGWFirewallLogs
+| where TimeGenerated >= ago(1h)
+| where Action in~ ('Matched', 'Detected', 'Blocked')
+| extend ResourceId = tolower(_ResourceId), SourceIP = tostring(ClientIp)
+| where isnotempty(ResourceId) and isnotempty(SourceIP) and isnotempty(TransactionId) and isnotempty(RuleId)
+| extend RequestPath = tostring(split(tostring(split(RequestUri, '?')[0]), '#')[0])
+| where isnotempty(RequestPath)
+| summarize arg_max(TimeGenerated, *) by ResourceId, SourceIP, TransactionId, RuleId
+| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+            Transactions = dcount(TransactionId, 2), Rules = dcount(RuleId, 2), Paths = dcount(RequestPath, 2),
+            RuleIds = make_set(RuleId, 20), Actions = make_set(Action, 10)
+            by ResourceId, SourceIP, WindowStart = bin(TimeGenerated, 5m)
+| where Transactions >= MinTransactions and Rules >= MinRules and Paths >= MinPaths
+| project TimeGenerated = LastSeen, AgentId = '', ActorUPN = '', ResourceId,
+          Evidence = tostring(bag_pack('windowStart', WindowStart, 'firstSeen', FirstSeen, 'lastSeen', LastSeen,
+              'transactions', Transactions, 'rules', Rules, 'paths', Paths, 'ruleIds', RuleIds, 'actions', Actions,
+              'assessment', 'Multi-rule WAF request burst; attempts only, not exploitation success or ARTEX attribution')),
+          CorrelationQuality = 'heuristic', IPCustomEntity = SourceIP

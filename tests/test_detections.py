@@ -103,8 +103,9 @@ class CatalogTests(unittest.TestCase):
 
     def test_shape_and_stable_identity(self):
         self.assertIsInstance(self.rules, list)
-        self.assertEqual(len(self.rules), 8)
-        self.assertEqual(sum(not rule["optional"] for rule in self.rules), 6)
+        self.assertEqual(len(self.rules), 10)
+        self.assertEqual(sum(not rule["optional"] and rule["module"] == "agent" for rule in self.rules), 6)
+        self.assertEqual(sum(rule["module"] == "infrastructure" for rule in self.rules), 2)
         self.assertEqual(sum(rule["optional"] for rule in self.rules), 2)
         for field in ("id", "key", "queryFile"):
             self.assertEqual(len({rule[field] for rule in self.rules}), len(self.rules))
@@ -115,7 +116,7 @@ class CatalogTests(unittest.TestCase):
     def test_deployment_contract(self):
         required = {"id", "key", "name", "description", "severity", "queryFile", "queryFrequency",
                     "queryPeriod", "triggerOperator", "triggerThreshold", "tactics", "enabled",
-                    "optional", "requiredTables", "requiredWatchlists", "correlation", "limitations"}
+                    "optional", "requiredTables", "requiredWatchlists", "correlation", "limitations", "module"}
         tactics = {"Reconnaissance", "ResourceDevelopment", "InitialAccess", "Execution", "Persistence",
                    "PrivilegeEscalation", "DefenseEvasion", "CredentialAccess", "Discovery",
                    "LateralMovement", "Collection", "CommandAndControl", "Exfiltration", "Impact"}
@@ -137,7 +138,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_queries_and_declared_dependencies(self):
         tables = {"PowerPlatformAdminActivity", "AuditLogs", "AADServicePrincipalSignInLogs",
-                  "DeviceProcessEvents", "DeviceNetworkEvents", "AIAgentEvent_CL"}
+                  "DeviceProcessEvents", "DeviceNetworkEvents", "AIAgentEvent_CL", "AGWFirewallLogs"}
         paths = set()
         for rule in self.rules:
             with self.subTest(rule=rule["key"]):
@@ -153,10 +154,15 @@ class CatalogTests(unittest.TestCase):
                                  set(rule["requiredWatchlists"]))
                 used_tables = {table for table in tables if re.search(r"\b" + table + r"\b", query)}
                 self.assertEqual(used_tables, set(rule["requiredTables"]))
-                self.assertIn("AIAgentInventory", rule["requiredWatchlists"])
+                if rule["module"] == "agent":
+                    self.assertIn("AIAgentInventory", rule["requiredWatchlists"])
+                    self.assertIn("tolower(tostring(Enabled)) == 'true'", query)
+                else:
+                    self.assertEqual(rule["module"], "infrastructure")
+                    self.assertEqual(rule["requiredWatchlists"], [])
+                    self.assertIn("AgentId = ''", query)
                 for column in ("TimeGenerated", "AgentId", "ActorUPN", "Evidence", "CorrelationQuality"):
                     self.assertIn(column, query.rsplit("| project", 1)[-1])
-                self.assertIn("tolower(tostring(Enabled)) == 'true'", query)
                 self.assertNotIn("OfficeActivity", query)
                 self.assertNotIn("datatable(", query)
                 self.assertNotIn("union isfuzzy", query)
@@ -178,8 +184,77 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("join kind=leftouter Agents on AgentId", queries["rapid-unapproved-publish"])
         self.assertIn("RegistrationStatus", queries["rapid-unapproved-publish"].rsplit("| project", 1)[-1])
         for key, query in queries.items():
-            if key != "rapid-unapproved-publish":
+            if key != "rapid-unapproved-publish" and not key.startswith("infrastructure-"):
                 self.assertIn("join kind=inner Agents on", query)
+
+
+def waf_bursts(events):
+    """Reference model of fixed event-time buckets; not KQL execution."""
+    dedup = {}
+    for event in events:
+        if norm(event['action']) not in {'matched', 'detected', 'blocked'}:
+            continue
+        if not all(event.get(field) for field in ('resource', 'ip', 'transaction', 'rule', 'path')):
+            continue
+        key = (norm(event['resource']), event['ip'], event['transaction'], event['rule'])
+        if key not in dedup or event['time'] > dedup[key]['time']:
+            dedup[key] = event
+    groups = {}
+    for event in dedup.values():
+        key = (norm(event['resource']), event['ip'], event['time'] // 5)
+        transactions, rules, paths = groups.setdefault(key, (set(), set(), set()))
+        transactions.add(event['transaction'])
+        rules.add(event['rule'])
+        paths.add(event['path'].split('?')[0].split('#')[0])
+    return {key for key, (transactions, rules, paths) in groups.items()
+            if len(transactions) >= 20 and len(rules) >= 3 and len(paths) >= 5}
+
+
+class InfrastructureFixtureTests(unittest.TestCase):
+    def events(self):
+        return [dict(resource='gateway-a', ip='192.0.2.10', transaction=f't{i}', rule=f'r{i % 3}',
+                     path=f'/path{i % 5}?token=redacted', action='Blocked', time=1 + i / 100)
+                for i in range(20)]
+
+    def test_waf_distinct_transactions_not_violation_or_replay_count(self):
+        events = self.events()
+        self.assertEqual(waf_bursts(events + events), {('gateway-a', '192.0.2.10', 0)})
+        self.assertFalse(waf_bursts(events[:19] * 4))
+        self.assertFalse(waf_bursts([dict(e, transaction='one-request') for e in events]))
+        self.assertFalse(waf_bursts([dict(e, action='Allowed') for e in events]))
+        self.assertFalse(waf_bursts([dict(e, transaction='') for e in events]))
+
+    def test_waf_scope_diversity_query_variants_and_bucket_edges(self):
+        events = self.events()
+        for field in ('resource', 'ip'):
+            split = [dict(e, **{field: str(i % 2)}) for i, e in enumerate(events)]
+            self.assertFalse(waf_bursts(split))
+        self.assertFalse(waf_bursts([dict(e, rule='one-rule') for e in events]))
+        self.assertFalse(waf_bursts([dict(e, path=f'/same?value={i}') for i, e in enumerate(events)]))
+        self.assertFalse(waf_bursts([dict(e, time=4.9 if i < 10 else 5.1) for i, e in enumerate(events)]))
+
+    def test_infrastructure_queries_preserve_instance_and_evidence_boundaries(self):
+        web = (ROOT / 'kql' / 'analytics' / 'infrastructure-web-shell-network.kql').read_text(encoding='utf-8')
+        self.assertIn('on DeviceId, ChildPid, ChildCreated', web)
+        self.assertIn('ChildCreated = InitiatingProcessCreationTime', web)
+        self.assertIn('NetworkAt >= ChildAt and NetworkAt <= ChildAt + 10m', web)
+        self.assertIn('isnotempty(DeviceId) and ChildPid > 0 and isnotnull(ChildCreated)', web)
+        self.assertIn('InitiatingProcessFileName in~', web)
+        self.assertNotIn('CommandLine', web)
+        waf = (ROOT / 'kql' / 'analytics' / 'infrastructure-waf-probing-burst.kql').read_text(encoding='utf-8')
+        self.assertIn('by ResourceId, SourceIP, TransactionId, RuleId', waf)
+        self.assertIn('WindowStart = bin(TimeGenerated, 5m)', waf)
+        self.assertIn("split(RequestUri, '?')", waf)
+        self.assertNotIn('RequestUri', waf.rsplit('| project', 1)[-1])
+        self.assertNotIn('DetailedData', waf)
+
+    def test_web_connection_rejects_reuse_cross_host_failure_and_time_escape(self):
+        child = dict(device='server-a', pid=42, created=100, time=1)
+        network = dict(device='server-a', pid=42, created=100, time=2, outcome='ConnectionSuccess')
+        self.assertTrue(child_network_match(child, network))
+        for change in (dict(created=101), dict(device='server-b'), dict(pid=43),
+                       dict(outcome='ConnectionFailed'), dict(time=0), dict(time=11.01), dict(created=None)):
+            self.assertFalse(child_network_match(child, dict(network, **change)))
 
 
 class SequenceFixtureTests(unittest.TestCase):

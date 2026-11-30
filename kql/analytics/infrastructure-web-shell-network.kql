@@ -1,0 +1,23 @@
+let Children = DeviceProcessEvents
+    | where TimeGenerated >= ago(1h) and ActionType == 'ProcessCreated'
+    | where InitiatingProcessFileName in~ ('w3wp.exe', 'php-cgi.exe', 'php-fpm', 'httpd', 'httpd.exe', 'apache2')
+    | where FileName in~ ('cmd.exe', 'powershell.exe', 'pwsh.exe', 'sh', 'bash', 'sh.exe', 'bash.exe')
+    | project DeviceId = tolower(DeviceId), DeviceName, ChildAt = TimeGenerated, ChildPid = ProcessId,
+              ChildCreated = ProcessCreationTime, ChildFile = FileName, ParentFile = InitiatingProcessFileName,
+              ActorUPN = tolower(AccountUpn), ProcessReportId = ReportId
+    | where isnotempty(DeviceId) and ChildPid > 0 and isnotnull(ChildCreated)
+    | distinct DeviceId, DeviceName, ChildAt, ChildPid, ChildCreated, ChildFile, ParentFile, ActorUPN, ProcessReportId;
+let Connections = DeviceNetworkEvents
+    | where TimeGenerated >= ago(1h) and ActionType == 'ConnectionSuccess'
+    | project DeviceId = tolower(DeviceId), ChildPid = InitiatingProcessId, ChildCreated = InitiatingProcessCreationTime,
+              NetworkAt = TimeGenerated, RemoteIP, RemotePort, NetworkReportId = ReportId;
+Children
+| join kind=inner Connections on DeviceId, ChildPid, ChildCreated
+| where NetworkAt >= ChildAt and NetworkAt <= ChildAt + 10m
+| summarize arg_min(NetworkAt, *) by DeviceId, ChildPid, ChildCreated, ProcessReportId
+| project TimeGenerated = NetworkAt, AgentId = '', ActorUPN, DeviceId,
+          Evidence = tostring(bag_pack('processReportId', ProcessReportId, 'networkReportId', NetworkReportId,
+              'parentFile', ParentFile, 'childFile', ChildFile, 'childPid', ChildPid, 'childCreated', ChildCreated,
+              'remoteIP', RemoteIP, 'remotePort', RemotePort,
+              'assessment', 'Web-server child shell connected; validate authorized activity, no ARTEX attribution or exfiltration proof')),
+          CorrelationQuality = 'heuristic', HostCustomEntity = DeviceName, AccountCustomEntity = ActorUPN, IPCustomEntity = RemoteIP
